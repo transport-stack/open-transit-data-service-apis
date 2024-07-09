@@ -1,10 +1,9 @@
-from django.urls import path, include
-from rest_framework.routers import DefaultRouter
+from django.urls import path
+from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 from .views.get_s3_file import GetFileViewSet
 
-router = DefaultRouter()
-router.register(r'get-file', GetFileViewSet, basename='get-file')
-
 urlpatterns = [
-    path('', include(router.urls)),
+    path('api/schema/', SpectacularAPIView.as_view(), name='schema'),
+    path('api/docs/', SpectacularSwaggerView.as_view(url_name='schema'), name='swagger-ui'),
+    path('get-file', GetFileViewSet.as_view(), name='get-file'),
 ]
