@@ -17,10 +17,18 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView, SpectacularRedocView
+from django.http import HttpResponse
+
+
+def healthcheck_view(request):
+    return HttpResponse("OK", content_type="text/plain", status=200)
+
+
 prefix = "api/v1"
 urlpatterns = [
     path("admin/", admin.site.urls),
     path(f"{prefix}/", include("main.urls")),
+    path(f"healthcheck", healthcheck_view, name="healthcheck"),
 ]
 
 urlpatterns += [
