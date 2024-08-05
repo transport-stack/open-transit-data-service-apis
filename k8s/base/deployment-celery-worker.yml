@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: celery-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: celery-worker
+  template:
+    metadata:
+      labels:
+        app: celery-worker
+    spec:
+      containers:
+        - name: celery-worker
+          image: 891377003671.dkr.ecr.ap-south-1.amazonaws.com/depot-management-tool:master
+          imagePullPolicy: Always
+          args: ["celery-worker"]
+          env:
+            - name: DJANGO_SETTINGS_MODULE
+              value: settings.base
+          envFrom:
+            - configMapRef:
+                name: env-secrets
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "100m"
+            limits:
+              memory: "1024Mi"
+              cpu: "250m"

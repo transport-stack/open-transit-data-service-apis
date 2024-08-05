@@ -1,3 +1,5 @@
+import os
+
 import boto3
 from django.conf import settings
 from django.core.cache import cache
@@ -78,9 +80,9 @@ class GetFileViewSet(APIView):
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
         )
 
+        prefix = f"{settings.AWS_APP_DIR}/{name}"
         if not version:
             # Find the latest file
-            prefix = f"{name}-"
             response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix, MaxKeys=10)
             if 'Contents' not in response:
                 raise Http404("No files found")
@@ -88,7 +90,7 @@ class GetFileViewSet(APIView):
             latest_file = max(response['Contents'], key=lambda x: x['LastModified'])
             file_key = latest_file['Key']
         else:
-            file_key = f"{name}-{version}.zip"
+            file_key = f"{prefix}/{version}.zip"
 
         try:
             file_obj = s3_client.get_object(Bucket=settings.AWS_BUCKET_NAME, Key=file_key)
@@ -106,3 +108,93 @@ class GetFileViewSet(APIView):
         response = HttpResponse(file_content, content_type='application/zip')
         response['Content-Disposition'] = f'attachment; filename="{file_key}"'
         return response
+
+
+class ListFoldersViewSet(APIView):
+
+    @extend_schema(
+        tags=['Open_transit_data'],
+        responses={
+            200: OpenApiResponse(
+                description="List of folders and versions",
+                examples=[
+                    OpenApiExample(
+                        "Folders and Versions Example",
+                        summary="Example response",
+                        value={
+                            "datasets": [
+                                {
+                                    "name": "delhi-buses",
+                                    "versions": [
+                                        {
+                                            "version": "v1",
+                                            "last_modified": "2024-07-31T12:34:56.000Z"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "name": "dmrc",
+                                    "versions": [
+                                        {
+                                            "version": "v1",
+                                            "last_modified": "2024-07-31T12:34:56.000Z"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "name": "ncrtc",
+                                    "versions": [
+                                        {
+                                            "version": "v1",
+                                            "last_modified": "2024-07-31T12:34:56.000Z"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    )
+                ]
+            )
+        }
+    )
+    def get(self, request):
+        s3_client = boto3.client(
+            's3',
+            region_name=settings.AWS_REGION_NAME,
+            aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+            aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
+        )
+
+        try:
+            prefix = 'otd/'
+            response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix, Delimiter='/')
+
+            if 'CommonPrefixes' not in response:
+                return Response({"folders": []}, status=status.HTTP_200_OK)
+
+            folders = []
+            for common_prefix in response['CommonPrefixes']:
+                folder_name = common_prefix['Prefix'].replace(prefix, '').rstrip('/')
+                versions_response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME,
+                                                              Prefix=common_prefix['Prefix'])
+
+                versions = {}
+                for obj in versions_response.get('Contents', []):
+                    filename = obj['Key'].replace(f"{common_prefix['Prefix']}", '')
+                    version = os.path.splitext(filename)[0] if filename != '' else ''
+                    if version.startswith('v') and version[1:].isdigit():
+                        if version not in versions:
+                            versions[version] = obj['LastModified']
+                        elif obj['LastModified'] > versions[version]:
+                            versions[version] = obj['LastModified']
+
+                version_list = [{"version": version, "last_modified": versions[version].isoformat()} for version in
+                                sorted(versions)]
+
+                folders.append({"name": folder_name, "versions": version_list})
+
+            return Response({"datasets": folders}, status=status.HTTP_200_OK)
+        except s3_client.exceptions.NoSuchBucket:
+            return Response({"detail": "Bucket not found"}, status=status.HTTP_404_NOT_FOUND)
+        except Exception as e:
+            return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

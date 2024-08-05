@@ -1,0 +1,10 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: celery-beat
+spec:
+  template:
+    spec:
+      containers:
+        - name: celery-beat
+          image: 891377003671.dkr.ecr.ap-south-1.amazonaws.com/depot-management-tool:production

@@ -1,0 +1,12 @@
+namespace: dev-otd
+commonLabels:
+  env: dev
+
+resources:
+  - namespace.yml
+  - ../base
+
+configMapGenerator:
+- name: env-secrets
+  envs:
+    - ./.env
