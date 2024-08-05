@@ -2,3 +2,4 @@ venv
 *.env
 db.*
 .idea/
+deploy_to_ecr.sh
