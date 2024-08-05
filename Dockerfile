@@ -46,6 +46,9 @@ COPY --from=builder /usr/src/app/wheels /wheels
 COPY --from=builder /usr/src/app/requirements*.txt .
 RUN pip install --no-cache /wheels/*
 
+# run migrations
+RUN python manage.py migrate
+
 # copy project
 COPY . $APP_HOME
 RUN chmod +x /usr/src/app/entrypoint.sh
