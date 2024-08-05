@@ -16,7 +16,6 @@ spec:
         - name: api-service
           image: 891377003671.dkr.ecr.ap-south-1.amazonaws.com/dts-otd-backend:master
           imagePullPolicy: Always
-          command: ["python"]
           args: ["api-service", "--workers", "2", "--timeout", "60"]
           env:
             - name: DJANGO_SETTINGS_MODULE
