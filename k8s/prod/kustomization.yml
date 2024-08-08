@@ -1,4 +1,4 @@
-namespace: prod-dms
+namespace: prod-otd
 commonLabels:
   env: prod
 
@@ -8,20 +8,18 @@ resources:
 
 patches:
   - path: deployment-api-service.yml
-  - path: deployment-celery-worker.yml
-  - path: deployment-celery-beat.yml
   - target:
       group: networking.k8s.io
       version: v1
       kind: Ingress
-      name: dms
+      name: otd
     patch: |-
       - op: replace
         path: /spec/rules/0/host
-        value: prod-dms-delhi.transportstack.in
+        value: prod-otd-delhi.transportstack.in
       - op: replace
         path: /metadata/namespace
-        value: prod-dms
+        value: prod-otd
       - op: replace
         path: /metadata/labels/env
         value: prod

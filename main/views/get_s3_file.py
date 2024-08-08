@@ -1,4 +1,5 @@
 import os
+from collections import defaultdict
 
 import boto3
 from django.conf import settings
@@ -22,37 +23,51 @@ class GetFileViewSet(APIView):
         parameters=[
             *X_API_KEY_PARAMETERS,
             OpenApiParameter(
-                name='name',
+                name='agency',
                 type=OpenApiTypes.STR,
                 location=OpenApiParameter.QUERY,
-                description='File name Example',
+                description='Name of the agency whose data is being requested',
                 required=True,
                 examples=[
                     OpenApiExample(
-                        "File name Example",
-                        summary="Example name",
-                        value="dmrc-gtfs",
+                        "Agency Example",
+                        summary="Example Agency",
+                        value="dmrc",
                     )
                 ]
             ),
             OpenApiParameter(
-                name='version',
+                name='category',
                 type=OpenApiTypes.STR,
                 location=OpenApiParameter.QUERY,
-                description='File version',
+                description='category of the dataset',
                 required=False,
                 examples=[
                     OpenApiExample(
-                        "Version Example",
-                        summary="Example Version",
-                        value="v1",
+                        "Category Example",
+                        summary="Example Category",
+                        value="parking_locations",
                     )
                 ]
             ),
+            OpenApiParameter(
+                name='filename',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='filename of the dataset',
+                required=False,
+                examples=[
+                    OpenApiExample(
+                        "Filename Example",
+                        summary="Example Filename",
+                        value="OD_Flow_Apr'23.csv",
+                    )
+                ]
+            )
         ],
         responses={
             200: OpenApiResponse(
-                description="Successful estimate", response=NoneSerializer
+                description="Successfully Fetched File", response=NoneSerializer
             )
         },
     )
@@ -60,18 +75,21 @@ class GetFileViewSet(APIView):
         # Validate the request data using the serializer
         serializer = self.serializer_class(data=request.query_params)
         serializer.is_valid(raise_exception=True)
-        name = serializer.validated_data.get('name')
-        version = serializer.validated_data.get('version')
+        agency = serializer.validated_data.get('agency')
+        category = serializer.validated_data.get('category')
+        filename = serializer.validated_data.get('filename')
 
-        if not name:
-            return Response({"detail": "Missing 'name' parameter"}, status=status.HTTP_400_BAD_REQUEST)
+        if not agency:
+            return Response({"detail": "Missing 'agency' parameter"}, status=status.HTTP_400_BAD_REQUEST)
+        if not category:
+            return Response({"detail": "Missing 'category' parameter"}, status=status.HTTP_400_BAD_REQUEST)
 
         # Create a cache key based on the name and version
-        cache_key = f"{name}-{version or 'latest'}-content"
+        cache_key = f"{agency}-{category}-{filename or 'latest'}-content"
         cached_content = cache.get(cache_key)
 
         if cached_content:
-            return self._create_file_response(cached_content, name, version)
+            return self._create_file_response(cached_content, agency, category, filename)
 
         s3_client = boto3.client(
             's3',
@@ -80,8 +98,8 @@ class GetFileViewSet(APIView):
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
         )
 
-        prefix = f"{settings.AWS_APP_DIR}/{name}"
-        if not version:
+        prefix = f"{settings.AWS_APP_DIR}/{agency}/{category}"
+        if not filename:
             # Find the latest file
             response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix, MaxKeys=10)
             if 'Contents' not in response:
@@ -90,7 +108,7 @@ class GetFileViewSet(APIView):
             latest_file = max(response['Contents'], key=lambda x: x['LastModified'])
             file_key = latest_file['Key']
         else:
-            file_key = f"{prefix}/{version}.zip"
+            file_key = f"{prefix}/{filename}"
 
         try:
             file_obj = s3_client.get_object(Bucket=settings.AWS_BUCKET_NAME, Key=file_key)
@@ -99,19 +117,18 @@ class GetFileViewSet(APIView):
             # Cache the file content for a short period (e.g., 10 minutes)
             cache.set(cache_key, file_content, timeout=600)
 
-            return self._create_file_response(file_content, name, version)
+            return self._create_file_response(file_content, agency, category, filename)
         except s3_client.exceptions.NoSuchKey:
             return Response("File not found", status=status.HTTP_400_BAD_REQUEST)
 
-    def _create_file_response(self, file_content, name, version):
-        file_key = f"{name}-{version}.zip" if version else f"{name}-latest.zip"
+    def _create_file_response(self, file_content, agency, category, filename):
+        file_key = f"{agency}-{category}-{filename}" if category else f"{agency}-latest"
         response = HttpResponse(file_content, content_type='application/zip')
         response['Content-Disposition'] = f'attachment; filename="{file_key}"'
         return response
 
 
 class ListFoldersViewSet(APIView):
-
     @extend_schema(
         tags=['Open_transit_data'],
         responses={
@@ -157,6 +174,39 @@ class ListFoldersViewSet(APIView):
             )
         }
     )
+    # def get(self, request):
+    #     s3_client = boto3.client(
+    #         's3',
+    #         region_name=settings.AWS_REGION_NAME,
+    #         aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
+    #         aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
+    #     )
+    #
+    #     try:
+    #         prefix = 'otd/'
+    #         response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix)
+    #         agency_data = defaultdict(dict)
+    #
+    #         for directory in response['Contents']:
+    #             sub_dir_path = directory['Key'].replace(prefix, '')
+    #             if sub_dir_path != '':
+    #                 split_path = sub_dir_path.split('/')
+    #                 if len(split_path) == 3:
+    #                     agency, category, filename = split_path
+    #                     if filename != '':
+    #                         if category not in agency_data[agency]:
+    #                             agency_data[agency][category] = []
+    #                         agency_data[agency][category].append({
+    #                             "name": filename,
+    #                             "last_modified": directory['LastModified']
+    #                         })
+    #
+    #         return Response({"datasets": agency_data}, status=status.HTTP_200_OK)
+    #     except s3_client.exceptions.NoSuchBucket:
+    #         return Response({"detail": "Bucket not found"}, status=status.HTTP_404_NOT_FOUND)
+    #     except Exception as e:
+    #         return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
     def get(self, request):
         s3_client = boto3.client(
             's3',
@@ -167,33 +217,35 @@ class ListFoldersViewSet(APIView):
 
         try:
             prefix = 'otd/'
-            response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix, Delimiter='/')
+            response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix)
+            agency_data = defaultdict(lambda: defaultdict(list))
 
-            if 'CommonPrefixes' not in response:
-                return Response({"folders": []}, status=status.HTTP_200_OK)
+            for directory in response.get('Contents', []):
+                sub_dir_path = directory['Key'].replace(prefix, '')
+                if sub_dir_path != '':
+                    split_path = sub_dir_path.split('/')
+                    if len(split_path) == 3:
+                        agency, category, filename = split_path
+                        if filename != '':
+                            agency_data[agency][category].append({
+                                "filename": filename,
+                                "last_modified": directory['LastModified']
+                            })
 
-            folders = []
-            for common_prefix in response['CommonPrefixes']:
-                folder_name = common_prefix['Prefix'].replace(prefix, '').rstrip('/')
-                versions_response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME,
-                                                              Prefix=common_prefix['Prefix'])
+            formatted_response = []
+            for agency, categories in agency_data.items():
+                datasets = []
+                for category, versions in categories.items():
+                    datasets.append({
+                        "category": category,
+                        "versions": versions
+                    })
+                formatted_response.append({
+                    "agency": agency,
+                    "datasets": datasets
+                })
 
-                versions = {}
-                for obj in versions_response.get('Contents', []):
-                    filename = obj['Key'].replace(f"{common_prefix['Prefix']}", '')
-                    version = os.path.splitext(filename)[0] if filename != '' else ''
-                    if version.startswith('v') and version[1:].isdigit():
-                        if version not in versions:
-                            versions[version] = obj['LastModified']
-                        elif obj['LastModified'] > versions[version]:
-                            versions[version] = obj['LastModified']
-
-                version_list = [{"version": version, "last_modified": versions[version].isoformat()} for version in
-                                sorted(versions)]
-
-                folders.append({"name": folder_name, "versions": version_list})
-
-            return Response({"datasets": folders}, status=status.HTTP_200_OK)
+            return Response(formatted_response, status=status.HTTP_200_OK)
         except s3_client.exceptions.NoSuchBucket:
             return Response({"detail": "Bucket not found"}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:

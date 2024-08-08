@@ -6,5 +6,6 @@ class NoneSerializer(serializers.Serializer):
 
 
 class FileRequestSerializer(serializers.Serializer):
-    name = serializers.CharField(required=True)
-    version = serializers.CharField(required=False)
+    agency = serializers.CharField(required=True)
+    category = serializers.CharField(required=True)
+    filename = serializers.CharField(required=False)
