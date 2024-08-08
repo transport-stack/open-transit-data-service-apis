@@ -12,7 +12,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework.serializers import Serializer, CharField
 from main.constants import NoneSerializer, FileRequestSerializer
-from main.decorators import X_API_KEY_PARAMETERS
+from main.decorators import X_API_KEY_PARAMETERS, check_api_key, check_api_key_decorator
 
 
 class GetFileViewSet(APIView):
@@ -71,6 +71,7 @@ class GetFileViewSet(APIView):
             )
         },
     )
+    @check_api_key_decorator()
     def get(self, request):
         # Validate the request data using the serializer
         serializer = self.serializer_class(data=request.query_params)
@@ -131,6 +132,7 @@ class GetFileViewSet(APIView):
 class ListFoldersViewSet(APIView):
     @extend_schema(
         tags=['Open_transit_data'],
+        parameters=[*X_API_KEY_PARAMETERS],
         responses={
             200: OpenApiResponse(
                 description="List of folders and versions",
@@ -174,39 +176,7 @@ class ListFoldersViewSet(APIView):
             )
         }
     )
-    # def get(self, request):
-    #     s3_client = boto3.client(
-    #         's3',
-    #         region_name=settings.AWS_REGION_NAME,
-    #         aws_access_key_id=settings.AWS_ACCESS_KEY_ID,
-    #         aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
-    #     )
-    #
-    #     try:
-    #         prefix = 'otd/'
-    #         response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix)
-    #         agency_data = defaultdict(dict)
-    #
-    #         for directory in response['Contents']:
-    #             sub_dir_path = directory['Key'].replace(prefix, '')
-    #             if sub_dir_path != '':
-    #                 split_path = sub_dir_path.split('/')
-    #                 if len(split_path) == 3:
-    #                     agency, category, filename = split_path
-    #                     if filename != '':
-    #                         if category not in agency_data[agency]:
-    #                             agency_data[agency][category] = []
-    #                         agency_data[agency][category].append({
-    #                             "name": filename,
-    #                             "last_modified": directory['LastModified']
-    #                         })
-    #
-    #         return Response({"datasets": agency_data}, status=status.HTTP_200_OK)
-    #     except s3_client.exceptions.NoSuchBucket:
-    #         return Response({"detail": "Bucket not found"}, status=status.HTTP_404_NOT_FOUND)
-    #     except Exception as e:
-    #         return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-
+    @check_api_key_decorator()
     def get(self, request):
         s3_client = boto3.client(
             's3',
