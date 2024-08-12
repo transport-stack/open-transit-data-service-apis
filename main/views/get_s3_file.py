@@ -132,7 +132,23 @@ class GetFileViewSet(APIView):
 class ListFoldersViewSet(APIView):
     @extend_schema(
         tags=['Open_transit_data'],
-        parameters=[*X_API_KEY_PARAMETERS],
+        parameters=[
+            *X_API_KEY_PARAMETERS,
+            OpenApiParameter(
+                name='agency',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Name of the agency whose data is being requested',
+                required=False,
+            ),
+            OpenApiParameter(
+                name='category',
+                type=OpenApiTypes.STR,
+                location=OpenApiParameter.QUERY,
+                description='Category of the dataset',
+                required=False,
+            )
+        ],
         responses={
             200: OpenApiResponse(
                 description="List of folders and versions",
@@ -178,6 +194,9 @@ class ListFoldersViewSet(APIView):
     )
     @check_api_key_decorator()
     def get(self, request):
+        agency = request.query_params.get('agency')
+        category = request.query_params.get('category')
+
         s3_client = boto3.client(
             's3',
             region_name=settings.AWS_REGION_NAME,
@@ -187,6 +206,14 @@ class ListFoldersViewSet(APIView):
 
         try:
             prefix = 'otd/'
+
+            if agency:
+                prefix += f'{agency}/'
+            if category:
+                if not agency:
+                    return Response({"detail": "Missing 'agency' parameter"}, status=status.HTTP_400_BAD_REQUEST)
+                prefix += f'{category}/'
+
             response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix)
             agency_data = defaultdict(lambda: defaultdict(list))
 
@@ -194,8 +221,22 @@ class ListFoldersViewSet(APIView):
                 sub_dir_path = directory['Key'].replace(prefix, '')
                 if sub_dir_path != '':
                     split_path = sub_dir_path.split('/')
-                    if len(split_path) == 3:
+                    if len(split_path) == 3 and not (agency and category):
                         agency, category, filename = split_path
+                        if filename != '':
+                            agency_data[agency][category].append({
+                                "filename": filename,
+                                "last_modified": directory['LastModified']
+                            })
+                    elif len(split_path) == 2:
+                        category, filename = split_path
+                        if filename != '':
+                            agency_data[agency][category].append({
+                                "filename": filename,
+                                "last_modified": directory['LastModified']
+                            })
+                    else:
+                        filename = sub_dir_path
                         if filename != '':
                             agency_data[agency][category].append({
                                 "filename": filename,
