@@ -221,7 +221,7 @@ class ListFoldersViewSet(APIView):
                 sub_dir_path = directory['Key'].replace(prefix, '')
                 if sub_dir_path != '':
                     split_path = sub_dir_path.split('/')
-                    if len(split_path) == 3 and not (agency and category):
+                    if len(split_path) == 3:
                         agency, category, filename = split_path
                         if filename != '':
                             agency_data[agency][category].append({
