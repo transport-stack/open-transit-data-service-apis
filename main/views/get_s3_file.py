@@ -1,3 +1,4 @@
+import mimetypes
 import os
 from collections import defaultdict
 
@@ -60,7 +61,7 @@ class GetFileViewSet(APIView):
                     OpenApiExample(
                         "Filename Example",
                         summary="Example Filename",
-                        value="OD_Flow_Apr'23.csv",
+                        value="dmrc_station_details_with_parking.xlsx",
                     )
                 ]
             )
@@ -90,7 +91,10 @@ class GetFileViewSet(APIView):
         cached_content = cache.get(cache_key)
 
         if cached_content:
-            return self._create_file_response(cached_content, agency, category, filename)
+            # Retrieve both the file content and the filename from the cached data
+            file_content = cached_content['content']
+            file_key = cached_content['file_key']
+            return self._create_file_response(file_content, file_key)
 
         s3_client = boto3.client(
             's3',
@@ -115,17 +119,23 @@ class GetFileViewSet(APIView):
             file_obj = s3_client.get_object(Bucket=settings.AWS_BUCKET_NAME, Key=file_key)
             file_content = file_obj['Body'].read()
 
-            # Cache the file content for a short period (e.g., 10 minutes)
-            cache.set(cache_key, file_content, timeout=600)
+            # Cache both the file content and the filename (or file_key)
+            cache.set(cache_key, {'content': file_content, 'file_key': file_key}, timeout=600)
 
-            return self._create_file_response(file_content, agency, category, filename)
+            return self._create_file_response(file_content, file_key)
         except s3_client.exceptions.NoSuchKey:
             return Response("File not found", status=status.HTTP_400_BAD_REQUEST)
 
-    def _create_file_response(self, file_content, agency, category, filename):
-        file_key = f"{agency}-{category}-{filename}" if category else f"{agency}-latest"
-        response = HttpResponse(file_content, content_type='application/zip')
-        response['Content-Disposition'] = f'attachment; filename="{file_key}"'
+    def _create_file_response(self, file_content, file_key):
+        # Use mimetypes to guess the content type based on the file extension
+        content_type = mimetypes.guess_type(file_key)[0] or 'application/octet-stream'
+
+        # Set the filename for the response
+        response_filename = file_key.split('/')[-1]  # Extract the filename from the S3 key
+
+        # Create the response
+        response = HttpResponse(file_content, content_type=content_type)
+        response['Content-Disposition'] = f'attachment; filename="{response_filename}"'
         return response
 
 
