@@ -3,3 +3,4 @@ venv
 db.*
 .idea/
 deploy_to_ecr.sh
+__pycache__

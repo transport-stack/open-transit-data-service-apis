@@ -204,8 +204,20 @@ class ListFoldersViewSet(APIView):
     )
     @check_api_key_decorator()
     def get(self, request):
-        agency = request.query_params.get('agency')
-        category = request.query_params.get('category')
+        agency_param = request.query_params.get('agency')
+        category_param = request.query_params.get('category')
+
+        # Construct cache key
+        cache_key_parts = ['list-folders', settings.AWS_APP_DIR]
+        if agency_param:
+            cache_key_parts.append(agency_param)
+        if category_param:
+            cache_key_parts.append(category_param)
+        cache_key = '-'.join(cache_key_parts)
+
+        cached_data = cache.get(cache_key)
+        if cached_data:
+            return Response(cached_data, status=status.HTTP_200_OK)
 
         s3_client = boto3.client(
             's3',
@@ -214,60 +226,47 @@ class ListFoldersViewSet(APIView):
             aws_secret_access_key=settings.AWS_SECRET_ACCESS_KEY
         )
 
+        base_s3_prefix = f"{settings.AWS_APP_DIR}/"
+        current_s3_prefix = base_s3_prefix
+        items_to_return = []
+
         try:
-            prefix = 'otd/'
-
-            if agency:
-                prefix += f'{agency}/'
-            if category:
-                if not agency:
-                    return Response({"detail": "Missing 'agency' parameter"}, status=status.HTTP_400_BAD_REQUEST)
-                prefix += f'{category}/'
-
-            response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=prefix)
-            agency_data = defaultdict(lambda: defaultdict(list))
-
-            for directory in response.get('Contents', []):
-                sub_dir_path = directory['Key'].replace(prefix, '')
-                if sub_dir_path != '':
-                    split_path = sub_dir_path.split('/')
-                    if len(split_path) == 3:
-                        agency, category, filename = split_path
-                        if filename != '':
-                            agency_data[agency][category].append({
-                                "filename": filename,
-                                "last_modified": directory['LastModified']
+            if agency_param:
+                current_s3_prefix += f'{agency_param}/'
+                if category_param:
+                    # Listing files in a specific agency/category
+                    current_s3_prefix += f'{category_param}/'
+                    s3_response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=current_s3_prefix)
+                    for obj_content in s3_response.get('Contents', []):
+                        file_key = obj_content.get('Key')
+                        if file_key and file_key != current_s3_prefix and file_key.split('/')[-1]: # Ensure not listing the folder itself
+                            items_to_return.append({
+                                "name": file_key.split('/')[-1],
+                                "last_modified": obj_content.get('LastModified')
                             })
-                    elif len(split_path) == 2:
-                        category, filename = split_path
-                        if filename != '':
-                            agency_data[agency][category].append({
-                                "filename": filename,
-                                "last_modified": directory['LastModified']
-                            })
-                    else:
-                        filename = sub_dir_path
-                        if filename != '':
-                            agency_data[agency][category].append({
-                                "filename": filename,
-                                "last_modified": directory['LastModified']
-                            })
+                else:
+                    # Listing categories in a specific agency
+                    s3_response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=current_s3_prefix, Delimiter='/')
+                    for common_prefix in s3_response.get('CommonPrefixes', []):
+                        name = common_prefix.get('Prefix').replace(current_s3_prefix, '').strip('/')
+                        if name:
+                            items_to_return.append({"name": name})
+            else:
+                # Listing agencies (no agency_param provided)
+                s3_response = s3_client.list_objects_v2(Bucket=settings.AWS_BUCKET_NAME, Prefix=base_s3_prefix, Delimiter='/')
+                for common_prefix in s3_response.get('CommonPrefixes', []):
+                    name = common_prefix.get('Prefix').replace(base_s3_prefix, '').strip('/')
+                    if name:
+                        items_to_return.append({"name": name})
+            
+            response_data = {"datasets": items_to_return}
+            cache.set(cache_key, response_data, timeout=600) # Cache for 10 minutes
+            return Response(response_data, status=status.HTTP_200_OK)
 
-            formatted_response = []
-            for agency, categories in agency_data.items():
-                datasets = []
-                for category, versions in categories.items():
-                    datasets.append({
-                        "category": category,
-                        "versions": versions
-                    })
-                formatted_response.append({
-                    "agency": agency,
-                    "datasets": datasets
-                })
-
-            return Response(formatted_response, status=status.HTTP_200_OK)
         except s3_client.exceptions.NoSuchBucket:
             return Response({"detail": "Bucket not found"}, status=status.HTTP_404_NOT_FOUND)
         except Exception as e:
+            # import logging
+            # logger = logging.getLogger(__name__)
+            # logger.error(f"Error in ListFoldersViewSet: {e}", exc_info=True)
             return Response({"detail": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)

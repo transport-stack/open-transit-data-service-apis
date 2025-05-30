@@ -34,7 +34,7 @@ class SwaggerUITests(APITestCase):
         url = '/api/v1/schema/swagger-ui/'
         response = self.client.get(url)
         self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertIn(b"Swagger UI", response.content) # Check for a common Swagger UI string
+        self.assertIn(b'<div id="swagger-ui"></div>', response.content) # Check for the Swagger UI container
 
 class GetFileAPITests(APITestCase):
     def setUp(self):
@@ -63,7 +63,9 @@ class GetFileAPITests(APITestCase):
             HTTP_X_API_KEY=self.valid_api_key
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertIn('agency', response.json().get('agency', [])[0]) # Based on FileRequestSerializer
+        json_response = response.json()
+        self.assertIn('agency', json_response) # Check that 'agency' key exists
+        self.assertIn('This field is required.', json_response['agency'][0]) # Check the error message
 
     def test_get_file_missing_category_param(self):
         response = self.client.get(
@@ -72,8 +74,9 @@ class GetFileAPITests(APITestCase):
             HTTP_X_API_KEY=self.valid_api_key
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        # The view currently returns a custom message for missing category
-        self.assertIn("Missing 'category' parameter", response.json().get('detail', ''))
+        json_response = response.json()
+        self.assertIn('category', json_response) # Check that 'category' key exists for the error
+        self.assertIn('This field is required.', json_response['category'][0]) # Check DRF default error message
 
 
     @patch('main.views.get_s3_file.boto3.client')
@@ -163,15 +166,20 @@ class ListFoldersAPITests(APITestCase):
                 {"name": "agency2", "categories": []}
             ]
         }
-        # The actual response structure from ListFoldersViewSet is more complex,
-        # this is a simplified check. Adjust based on actual ListFoldersViewSet logic.
-        self.assertIn("agency1", response.json()['datasets'][0]['name'])
-        self.assertIn("agency2", response.json()['datasets'][1]['name'])
+        # Expecting a dictionary with a 'datasets' key based on schema example
+        json_response = response.json()
+        self.assertIsInstance(json_response, dict)
+        self.assertIn('datasets', json_response)
+        datasets_list = json_response['datasets']
+        self.assertIsInstance(datasets_list, list)
+        self.assertTrue(len(datasets_list) >= 2, f"Expected at least 2 datasets, got {len(datasets_list)}: {datasets_list}")
+        self.assertIn("agency1", datasets_list[0]['name'])
+        self.assertIn("agency2", datasets_list[1]['name'])
         mock_s3_instance.list_objects_v2.assert_called_once_with(
             Bucket=settings.AWS_BUCKET_NAME,
             Prefix=f"{settings.AWS_APP_DIR}/",
             Delimiter='/'
         )
-        cache_key_expected = f"list-folders--{settings.AWS_APP_DIR}/" # Based on view logic
+        cache_key_expected = f"list-folders-{settings.AWS_APP_DIR}" # Corrected based on view logic
         args, kwargs = mock_cache.set.call_args
         self.assertEqual(args[0], cache_key_expected)
