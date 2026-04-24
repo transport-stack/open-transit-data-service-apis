@@ -1,4 +1,4 @@
-# set permissions in django-module/user_accounts to allow ci job token from this repo to access the package. added this project to allow list at https://gitlab.com/chartrmobility/django-submodules/accounts/-/settings/ci_cd
+# set permissions in django-module/user_accounts to allow ci job token from this repo to access the package. managed via GitHub Packages settings.
 # https://testdriven.io/blog/dockerizing-django-with-postgres-gunicorn-and-nginx/
 
 

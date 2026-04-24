@@ -22,7 +22,7 @@ Follow these steps to set up your local development environment:
 Clone the repository to your local machine:
 
 ```bash
-git clone https://gitlab.com/transport-stack/open-transit-data-service-apis.git open_transit_data
+git clone https://github.com/transport-stack/open-transit-data-service-apis.git open_transit_data
 cd open_transit_data
 ```
 
